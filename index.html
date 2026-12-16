@@ -25,7 +25,7 @@
 </head>
 <body class="min-h-screen pb-24 text-gray-800">
 
-  <!-- Horní lišta -->
+  <!-- Horní lišta (bez přepínače rolí pro dceru) -->
   <header class="bg-indigo-600 text-white shadow-md sticky top-0 z-10">
     <div class="max-w-lg mx-auto px-4 py-4 flex items-center justify-between">
       <div>
@@ -34,9 +34,11 @@
         </h1>
         <p id="roleSubtitle" class="text-indigo-200 text-xs mt-0.5">Načítání...</p>
       </div>
-      <div class="flex gap-1 bg-indigo-700/70 p-1 rounded-xl text-xs font-medium">
-        <button id="btnRoleDaughter" onclick="switchRole('daughter')" class="px-3 py-1.5 rounded-lg transition">Dcera</button>
-        <button id="btnRoleMom" onclick="switchRole('mom')" class="px-3 py-1.5 rounded-lg transition">Máma</button>
+      <!-- Tlačítko se zobrazí POUZE pokud máš v adrese ?mama=1 -->
+      <div id="momHeaderBadge" class="hidden">
+        <span class="bg-indigo-800/80 text-indigo-100 text-xs font-semibold px-3 py-1.5 rounded-xl border border-indigo-400/30">
+          👩‍💼 Režim Máma
+        </span>
       </div>
     </div>
   </header>
@@ -173,44 +175,27 @@
     const tasksRef = collection(db, "tasks");
 
     let currentTasks = [];
-    let currentRole = new URLSearchParams(window.location.search).has("mama") ? "mom" : "daughter";
-
-    // Přepínání role (Máma vs. Dcera)
-    window.switchRole = (role) => {
-      currentRole = role;
-      const url = new URL(window.location);
-      if (role === "mom") {
-        url.searchParams.set("mama", "1");
-      } else {
-        url.searchParams.delete("mama");
-      }
-      window.history.replaceState({}, "", url);
-      updateRoleUI();
-      renderTasks();
-    };
+    const isMom = new URLSearchParams(window.location.search).has("mama");
 
     function updateRoleUI() {
       const momPanel = document.getElementById("momPanel");
       const daughterPanel = document.getElementById("daughterPanel");
       const subtitle = document.getElementById("roleSubtitle");
-      const btnMom = document.getElementById("btnRoleMom");
-      const btnDaughter = document.getElementById("btnRoleDaughter");
       const clearBtn = document.getElementById("clearCompletedBtn");
+      const momBadge = document.getElementById("momHeaderBadge");
 
-      if (currentRole === "mom") {
+      if (isMom) {
         momPanel.classList.remove("hidden");
         daughterPanel.classList.add("hidden");
         clearBtn.classList.remove("hidden");
-        subtitle.textContent = "Režim: Zadávání a kontrola (Máma)";
-        btnMom.className = "px-3 py-1.5 rounded-lg bg-white text-indigo-700 font-bold shadow-sm transition";
-        btnDaughter.className = "px-3 py-1.5 rounded-lg text-indigo-100 hover:text-white transition";
+        momBadge.classList.remove("hidden");
+        subtitle.textContent = "Zadávání a kontrola úkolů";
       } else {
         momPanel.classList.add("hidden");
         daughterPanel.classList.remove("hidden");
         clearBtn.classList.add("hidden");
+        momBadge.classList.add("hidden");
         subtitle.textContent = "Odškrtni, co už máš hotové ✨";
-        btnDaughter.className = "px-3 py-1.5 rounded-lg bg-white text-indigo-700 font-bold shadow-sm transition";
-        btnMom.className = "px-3 py-1.5 rounded-lg text-indigo-100 hover:text-white transition";
       }
     }
 
@@ -221,6 +206,7 @@
     // Přidání úkolu
     document.getElementById("addTaskForm").addEventListener("submit", async (e) => {
       e.preventDefault();
+      if (!isMom) return;
       const titleInput = document.getElementById("taskTitle");
       const deadlineInput = document.getElementById("taskDeadline");
       const title = titleInput.value.trim();
@@ -240,176 +226,3 @@
       } catch (err) {
         console.error(err);
         document.getElementById("dbErrorBanner").classList.remove("hidden");
-      }
-    });
-
-    // Odškrtnutí / vrácení úkolu
-    window.toggleTask = async (id, currentStatus) => {
-      try {
-        await updateDoc(doc(db, "tasks", id), {
-          completed: !currentStatus
-        });
-      } catch (err) {
-        console.error(err);
-      }
-    };
-
-    // Smazání jednoho úkolu (pro mámu)
-    window.deleteTask = async (id) => {
-      try {
-        await deleteDoc(doc(db, "tasks", id));
-      } catch (err) {
-        console.error(err);
-      }
-    };
-
-    // Smazání všech splněných
-    window.clearCompleted = async () => {
-      const completedTasks = currentTasks.filter(t => t.completed);
-      for (const t of completedTasks) {
-        await deleteDoc(doc(db, "tasks", t.id));
-      }
-    };
-
-    // Kontrola, zda už vypršel čas
-    function isOverdue(deadline) {
-      if (!deadline) return false;
-      const now = new Date();
-      const [hours, minutes] = deadline.split(":").map(Number);
-      const due = new Date();
-      due.setHours(hours, minutes, 0, 0);
-      return now > due;
-    }
-
-    // Vykreslení seznamu
-    function renderTasks() {
-      const listEl = document.getElementById("taskList");
-      const total = currentTasks.length;
-      const done = currentTasks.filter(t => t.completed).length;
-
-      document.getElementById("progressText").textContent = `${done} / ${total}`;
-      const pct = total === 0 ? 0 : Math.round((done / total) * 100);
-      document.getElementById("progressBar").style.width = `${pct}%`;
-
-      if (total === 0) {
-        listEl.innerHTML = `
-          <div class="bg-white rounded-2xl p-8 text-center border border-gray-100 shadow-sm">
-            <div class="text-3xl mb-2">🎉</div>
-            <p class="text-gray-600 font-medium text-sm">Zatím tu nejsou žádné úkoly.</p>
-          </div>
-        `;
-        return;
-      }
-
-      // Seřadit: nesplněné nahoru, splněné dolů
-      const sorted = [...currentTasks].sort((a, b) => Number(a.completed) - Number(b.completed));
-
-      listEl.innerHTML = sorted.map(task => {
-        const overdue = !task.completed && isOverdue(task.deadline);
-        const cardStyle = task.completed
-          ? "bg-gray-50 border-gray-200 opacity-75"
-          : overdue
-            ? "bg-red-50/70 border-red-200"
-            : "bg-white border-gray-100";
-
-        const badgeHtml = task.deadline
-          ? `<span class="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-md ${
-              task.completed
-                ? "bg-gray-200 text-gray-500"
-                : overdue
-                  ? "bg-red-100 text-red-700"
-                  : "bg-indigo-50 text-indigo-700"
-            }">⏰ do ${task.deadline}${overdue ? " (po termínu)" : ""}</span>`
-          : "";
-
-        const deleteBtn = currentRole === "mom"
-          ? `<button onclick="deleteTask('${task.id}')" class="p-2 text-gray-400 hover:text-red-500 transition" title="Smazat">🗑️</button>`
-          : "";
-
-        return `
-          <div class="task-enter flex items-center justify-between p-3.5 rounded-2xl border shadow-sm transition ${cardStyle}">
-            <button onclick="toggleTask('${task.id}', ${task.completed})" class="flex items-center gap-3.5 text-left flex-1 min-w-0">
-              <div class="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 border-2 transition ${
-                task.completed
-                  ? "bg-emerald-500 border-emerald-500 text-white"
-                  : "border-gray-300 bg-white"
-              }">
-                ${task.completed ? "✓" : ""}
-              </div>
-              <div class="min-w-0 flex-1">
-                <p class="font-semibold text-base truncate ${task.completed ? "line-through text-gray-400" : "text-gray-800"}">
-                  ${escapeHtml(task.title)}
-                </p>
-                <div class="mt-1">${badgeHtml}</div>
-              </div>
-            </button>
-            ${deleteBtn}
-          </div>
-        `;
-      }).join("");
-    }
-
-    function escapeHtml(str) {
-      return str.replace(/[&<>"']/g, m => ({
-        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-      }[m]));
-    }
-
-    // WhatsApp zpráva od MÁMY
-    window.sendWhatsAppMom = (mode) => {
-      const pending = currentTasks.filter(t => !t.completed);
-      const appUrl = window.location.origin + window.location.pathname;
-
-      if (pending.length === 0) {
-        alert("Všechny úkoly jsou už splněné nebo nejsou zadané.");
-        return;
-      }
-
-      const lines = pending.map((t, i) => `${i + 1}. ${t.title}${t.deadline ? ` (do ${t.deadline})` : ""}`);
-      let text = "";
-
-      if (mode === "new") {
-        text = `Ahoj, posílám ti dnešní úkoly:\n\n${lines.join("\n")}\n\nOdškrtni si je prosím tady:\n${appUrl}`;
-      } else {
-        text = `⏰ Připomínám dnešní úkoly, ještě zbývá splnit:\n\n${lines.join("\n")}\n\nOdkaz na seznam:\n${appUrl}`;
-      }
-
-      window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank");
-    };
-
-    // WhatsApp zpráva od DCERY
-    window.sendWhatsAppDaughter = () => {
-      const total = currentTasks.length;
-      const done = currentTasks.filter(t => t.completed);
-      const pending = currentTasks.filter(t => !t.completed);
-
-      let text = "";
-      if (total > 0 && pending.length === 0) {
-        text = `Ahoj mami, hlásím, že mám dnešní úkoly kompletně hotové! ✅ (${done.length}/${total})`;
-      } else if (done.length > 0) {
-        const doneList = done.map(t => `✓ ${t.title}`).join("\n");
-        text = `Ahoj mami, mám už hotovou část úkolů (${done.length}/${total}):\n\n${doneList}`;
-      } else {
-        text = `Ahoj mami, mrkla jsem na dnešní úkoly a jdu na to!`;
-      }
-
-      window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank");
-    };
-
-    // Poslouchání změn v reálném čase
-    const q = query(tasksRef, orderBy("createdAt", "asc"));
-    onSnapshot(q, (snapshot) => {
-      document.getElementById("dbErrorBanner").classList.add("hidden");
-      currentTasks = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-      renderTasks();
-    }, (error) => {
-      console.error("Chyba Firestore:", error);
-      document.getElementById("dbErrorBanner").classList.remove("hidden");
-    });
-
-    // Inicializace
-    updateRoleUI();
-    setInterval(renderTasks, 60000); // každou minutu zkontroluje vypršené časy
-  </script>
-</body>
-</html>
